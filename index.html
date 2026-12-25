@@ -55,7 +55,9 @@ const DAYS=['السبت','الأحد','الإثنين','الثلاثاء','ال�
 const todayISO=()=>{let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const parseDate=s=>new Date(s+'T12:00:00');
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const weekStart=d=>{let x=new Date(d);x.setHours(12,0,0,0);x.setDate(x.getDate()-((x.getDay()+1)%7));return x};
+// All weekly periods are Saturday 00:00 through Friday 23:59, using local calendar dates.
+const weekStart=d=>{let x=new Date(d.getFullYear(),d.getMonth(),d.getDate(),12);x.setDate(x.getDate()-((x.getDay()+1)%7));return x};
+const weekEnd=start=>{let x=new Date(start.getFullYear(),start.getMonth(),start.getDate(),12);x.setDate(x.getDate()+6);return x};
 const weekKey=d=>iso(weekStart(parseDate(d)));
 const load=(k,def)=>{try{return JSON.parse(localStorage.getItem(k))??def}catch{return def}};
 let habits=load('grit_habits',[
@@ -70,15 +72,26 @@ function show(id){document.querySelectorAll('.view').forEach(e=>e.classList.add(
 function scheduleDays(h){return h.mode==='specific'?h.days:[0,1,2,3,4,5,6]}
 function habitStart(h){return h.startDate||h.created||Object.keys(h.logs||{}).filter(k=>h.logs[k]).sort()[0]||todayISO()}
 function isActiveOn(h,date){return date>=habitStart(h)}
-function scheduledCount(h,start,end){let n=0,last=new Date(end);last.setHours(23,59,59,999);for(let d=new Date(start);d<=last;d.setDate(d.getDate()+1)){let key=iso(d),wd=(d.getDay()+1)%7;if(isActiveOn(h,key)&&scheduleDays(h).includes(wd))n++}return n}
-function weekTarget(h,start){let eligible=scheduledCount(h,start,new Date(start.getFullYear(),start.getMonth(),start.getDate()+6));return h.mode==='specific'?eligible:Math.min(Number(h.goal)||1,eligible)}
-function countWeek(h,start){let n=0;for(let i=0;i<7;i++){let d=new Date(start);d.setDate(d.getDate()+i);let key=iso(d);if(isActiveOn(h,key)&&scheduleDays(h).includes(i)&&h.logs[key])n++}return n}
+function weeklyStats(h,start){
+ let eligible=0,done=0;
+ for(let i=0;i<7;i++){
+  const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i,12);
+  const key=iso(d),active=isActiveOn(h,key),scheduled=active&&scheduleDays(h).includes(i);
+  if(scheduled){eligible++;if(h.logs&&h.logs[key])done++}
+ }
+ // Flexible habits can be completed on any active day; specific habits only on selected weekdays.
+ const goal=h.mode==='specific'?eligible:Math.min(Number(h.goal)||1,eligible);
+ return {eligible,done,goal};
+}
+function scheduledCount(h,start,end){let n=0;for(let d=new Date(start.getFullYear(),start.getMonth(),start.getDate(),12);d<=end;d.setDate(d.getDate()+1)){let key=iso(d),wd=(d.getDay()+1)%7;if(isActiveOn(h,key)&&scheduleDays(h).includes(wd))n++}return n}
+function weekTarget(h,start){return weeklyStats(h,start).goal}
+function countWeek(h,start){return weeklyStats(h,start).done}
 function target(h){return Number(h.mode==='specific'?h.days.length:h.goal)}
-function status(h,n,g=target(h)){if(g===0)return 'gray';if(n>=g)return 'green';if(n===0)return 'gray';if(g-n===1)return 'orange';return 'red'}
+function status(h,n){let g=target(h);if(n>=g)return 'green';if(n===0)return 'gray';if(g-n===1)return 'orange';return 'red'}
 function currentStreak(h){let d=parseDate(todayISO());if(!isActiveOn(h,iso(d)))return 0;let wd=(d.getDay()+1)%7;if(!scheduleDays(h).includes(wd)||!h.logs[iso(d)]){d.setDate(d.getDate()-1)}let streak=0;for(let guard=0;guard<500&&iso(d)>=habitStart(h);guard++){let idx=(d.getDay()+1)%7;if(scheduleDays(h).includes(idx)){if(h.logs[iso(d)])streak++;else break}d.setDate(d.getDate()-1)}return streak}
 function bestStreak(h){let dates=Object.keys(h.logs).filter(k=>h.logs[k]&&k>=habitStart(h)).sort();if(!dates.length)return 0;let first=parseDate(habitStart(h)),last=parseDate(todayISO()),best=0,run=0;for(let d=new Date(first);d<=last;d.setDate(d.getDate()+1)){let idx=(d.getDay()+1)%7;if(scheduleDays(h).includes(idx)){if(h.logs[iso(d)]){run++;best=Math.max(best,run)}else run=0}}return best}
 function achievementMarkup(streaks){let all=streaks.reduce((a,x)=>a+x.streak,0),best=Math.max(0,...streaks.map(x=>x.best));let badges=[];if(all>=7)badges.push('🌱 بداية ثابتة · 7 إنجازات متتالية إجمالاً');if(all>=30)badges.push('🏅 المثابرة · 30 إنجازاً');if(best>=7)badges.push('🔥 سلسلة أسبوع');if(best>=30)badges.push('🏆 سلسلة شهر');return badges.length?badges.map(x=>`<span class="achievement">${x}</span>`).join(''):'<small class="muted">ستظهر الشارات هنا مع تقدمك. لا يوجد ضغط؛ كل خطوة تُحسب.</small>'}
-function renderHabits(){let start=weekStart(new Date()),sum=0,goals=0;document.getElementById('habits').innerHTML=habits.map(h=>{let n=countWeek(h,start),g=weekTarget(h,start),st=status(h,n,g);sum+=n;goals+=g;let pct=g?Math.min(100,n/g*100):0;let circles=DAYS.map((day,i)=>{let d=new Date(start);d.setDate(d.getDate()+i);let key=iso(d),active=isActiveOn(h,key),on=active&&scheduleDays(h).includes(i),done=!!h.logs[key],future=key>todayISO();let cls=!active?'off':!on?'off':done?'done':future?'future':key<todayISO()?'missed':'';return `<div class="day"><div class="dayname">${day}</div><button class="dot ${cls}" ${(!on||future)?'disabled':''} onclick="toggleLog('${h.id}','${key}')">${!active?'—':!on?'–':done?'✓':key===todayISO()?'＋':'·'}</button></div>`}).join('');return `<article class="habit"><div class="row"><h3>${esc(h.name)}</h3><span class="badge ${st}">${n} / ${g} ${h.mode==='specific'?'أيام مجدولة':'أيام'}</span></div><div class="muted" style="font-size:12px;margin-top:5px">${h.mode==='specific'?h.days.map(x=>DAYS[x]).join('، '):'هدف مرن'} · البداية ${habitStart(h)} · ${h.reminder?'التذكير '+h.time:'بلا تذكير'}</div><div class="circles">${circles}</div><div class="progress"><i style="width:${pct}%;background:var(--${st==='green'?'green':st==='orange'?'orange':st==='red'?'red':'gray'})"></i></div><div class="actions"><button class="secondary" onclick="openHabit('${h.id}')">✎ تعديل</button><button class="secondary" onclick="habitDetails('${h.id}')">التفاصيل</button><button class="danger" onclick="deleteHabit('${h.id}')">حذف</button></div></article>`}).join('')||'<div class="panel muted">لا توجد عادات. أضف عادتك الأولى.</div>';let pct=goals?Math.round(sum/goals*100):0;document.getElementById('overall').textContent=pct+'%';document.getElementById('totalDone').textContent=sum+' / '+goals;document.getElementById('overallBar').style.width=Math.min(100,pct)+'%';
+function renderHabits(){let start=weekStart(new Date()),sum=0,goals=0;document.getElementById('habits').innerHTML=habits.map(h=>{let n=countWeek(h,start),g=weekTarget(h,start),st=status(h,n);sum+=n;goals+=g;let pct=g?Math.min(100,n/g*100):0;let circles=DAYS.map((day,i)=>{let d=new Date(start);d.setDate(d.getDate()+i);let key=iso(d),active=isActiveOn(h,key),on=active&&scheduleDays(h).includes(i),done=!!h.logs[key],future=key>todayISO();let cls=!active?'off':!on?'off':done?'done':future?'future':key<todayISO()?'missed':'';return `<div class="day"><div class="dayname">${day}</div><button class="dot ${cls}" ${(!on||future)?'disabled':''} onclick="toggleLog('${h.id}','${key}')">${!active?'—':!on?'–':done?'✓':key===todayISO()?'＋':'·'}</button></div>`}).join('');return `<article class="habit"><div class="row"><h3>${esc(h.name)}</h3><span class="badge ${st}">${n} / ${g} ${h.mode==='specific'?'أيام مجدولة':'أيام'}</span></div><div class="muted" style="font-size:12px;margin-top:5px">${h.mode==='specific'?h.days.map(x=>DAYS[x]).join('، '):'هدف مرن'} · البداية ${habitStart(h)} · ${h.reminder?'التذكير '+h.time:'بلا تذكير'}</div><div class="circles">${circles}</div><div class="progress"><i style="width:${pct}%;background:var(--${st==='green'?'green':st==='orange'?'orange':st==='red'?'red':'gray'})"></i></div><div class="actions"><button class="secondary" onclick="openHabit('${h.id}')">✎ تعديل</button><button class="secondary" onclick="habitDetails('${h.id}')">التفاصيل</button><button class="danger" onclick="deleteHabit('${h.id}')">حذف</button></div></article>`}).join('')||'<div class="panel muted">لا توجد عادات. أضف عادتك الأولى.</div>';let pct=goals?Math.round(sum/goals*100):0;document.getElementById('overall').textContent=pct+'%';document.getElementById('totalDone').textContent=sum+' / '+goals;document.getElementById('overallBar').style.width=Math.min(100,pct)+'%';
  let today=todayISO(),todayDone=habits.filter(h=>isActiveOn(h,today)&&h.logs[today]).length,todayScheduled=habits.filter(h=>isActiveOn(h,today)&&scheduleDays(h).includes((new Date().getDay()+1)%7)).length;
  document.getElementById('todayLabel').textContent=new Date().toLocaleDateString('ar',{weekday:'long',day:'numeric',month:'long'});
  document.getElementById('todayWidget').innerHTML=`<div class="mini-stat"><small>إنجاز اليوم</small><div class="stat">${todayDone} / ${todayScheduled}</div></div><div class="mini-stat"><small>عادات نشطة</small><div class="stat">${habits.length}</div></div>`;
@@ -86,7 +99,7 @@ function renderHabits(){let start=weekStart(new Date()),sum=0,goals=0;document.g
  document.getElementById('streakSummary').innerHTML=streaks.length?streaks.map(x=>`<div class="row" style="padding:7px 0"><span>${esc(x.name)}</span><span><b class="orange">🔥 ${x.streak}</b><small> · أفضل سلسلة ${x.best}</small></span></div>`).join(''):'<small>أضف عادة لبدء سلسلة إنجازك.</small>';
  document.getElementById('achievements').innerHTML=achievementMarkup(streaks);
  let missed=habits.filter(h=>isActiveOn(h,today)&&scheduleDays(h).includes((new Date().getDay()+1)%7)&&!h.logs[today]).map(h=>h.name);
- document.getElementById('weeklyReview').innerHTML=`<div class="reviewline">أنجزت <b>${sum}</b> من <b>${goals}</b> هدف أسبوعي حتى الآن.</div><div class="reviewline">العادات التي حققت أهدافها: <b>${habits.filter(h=>{let g=weekTarget(h,start);return g>0&&countWeek(h,start)>=g}).length}</b>.</div><div class="reviewline">تذكير لطيف: ${missed.length?`لا يزال بإمكانك متابعة ${missed.map(esc).join('، ')} وفق جدولها.`:'أحسنت، لا توجد عادة مجدولة غير مسجلة اليوم.'}</div><small class="muted">المراجعة للتشجيع والتأمل، وليست حكماً على أدائك.</small>`;
+ document.getElementById('weeklyReview').innerHTML=`<div class="reviewline">أنجزت <b>${sum}</b> من <b>${goals}</b> هدف أسبوعي حتى الآن.</div><div class="reviewline">العادات التي حققت أهدافها: <b>${habits.filter(h=>{let w=weeklyStats(h,start);return w.goal>0&&w.done>=w.goal}).length}</b>.</div><div class="reviewline">تذكير لطيف: ${missed.length?`لا يزال بإمكانك متابعة ${missed.map(esc).join('، ')} وفق جدولها.`:'أحسنت، لا توجد عادة مجدولة غير مسجلة اليوم.'}</div><small class="muted">المراجعة للتشجيع والتأمل، وليست حكماً على أدائك.</small>`;
 }
 function toggleLog(id,date){let h=habits.find(x=>x.id===id);if(!h||!isActiveOn(h,date))return;h.logs[date]=!h.logs[date];if(!h.logs[date])delete h.logs[date];persist();renderHabits()}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -97,32 +110,22 @@ function deleteHabit(id){let h=habits.find(x=>x.id===id);if(confirm('حذف ال
 function habitDetails(id){let h=habits.find(x=>x.id===id),n=Object.entries(h.logs).filter(([d,v])=>v&&d>=habitStart(h)).length;alert(`${h.name}\nتاريخ البداية: ${habitStart(h)}\nالهدف: ${h.mode==='specific'?h.days.map(x=>DAYS[x]).join('، '):h.goal+' أيام أسبوعياً'}\nإجمالي الإنجازات المسجلة: ${n}\nالهدف الشهري: ${h.monthlyGoal||20}\nالتذكير: ${h.reminder?h.time:'غير مفعّل'}`)}
 function renderCalendar(){let y=monthCursor.getFullYear(),m=monthCursor.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+1)%7,days=new Date(y,m+1,0).getDate();document.getElementById('monthTitle').textContent=first.toLocaleDateString('ar',{month:'long',year:'numeric'});let html=DAYS.map(d=>`<div class="day">${d}</div>`).join('');for(let i=0;i<offset;i++)html+='<div></div>';for(let d=1;d<=days;d++){let date=iso(new Date(y,m,d)),scheduled=0,done=0;habits.forEach(h=>{let wd=(parseDate(date).getDay()+1)%7;if(isActiveOn(h,date)&&scheduleDays(h).includes(wd)){scheduled++;if(h.logs[date])done++}});html+=`<div class="calcell ${done&&done===scheduled?'mark':done?'partial':''}" title="${done}/${scheduled}">${d}${done?'<br><small>✓'+done+'</small>':''}</div>`}document.getElementById('calendarGrid').innerHTML=html}
 function shiftMonth(n){monthCursor.setMonth(monthCursor.getMonth()+n);renderCalendar()}
-function periodRange(p){let now=new Date();now.setHours(12,0,0,0);let start,end;if(p==='أسبوعي'){start=weekStart(now);end=new Date(start);end.setDate(end.getDate()+6)}else if(p==='شهري'){start=new Date(now.getFullYear(),now.getMonth(),1);end=new Date(now.getFullYear(),now.getMonth()+1,0)}else if(p==='نصف سنوي'){let half=now.getMonth()<6?0:6;start=new Date(now.getFullYear(),half,1);end=new Date(now.getFullYear(),half+6,0)}else{start=new Date(now.getFullYear(),0,1);end=new Date(now.getFullYear(),11,31)}return [start,end]}
+function periodRange(p){let now=new Date(),start,end;if(p==='أسبوعي'){start=weekStart(now);end=weekEnd(start)}else if(p==='شهري'){start=new Date(now.getFullYear(),now.getMonth(),1);end=new Date(now.getFullYear(),now.getMonth()+1,0)}else if(p==='نصف سنوي'){let half=now.getMonth()<6?0:6;start=new Date(now.getFullYear(),half,1);end=new Date(now.getFullYear(),half+6,0)}else{start=new Date(now.getFullYear(),0,1);end=new Date(now.getFullYear(),11,31)}return [start,end]}
 function periodMonthlyGoal(h,start,end){let total=0;for(let d=new Date(start.getFullYear(),start.getMonth(),1);d<=end;d.setMonth(d.getMonth()+1)){let monthStart=new Date(d.getFullYear(),d.getMonth(),1),monthEnd=new Date(d.getFullYear(),d.getMonth()+1,0),a=monthStart>start?monthStart:start,b=monthEnd<end?monthEnd:end,activeStart=habitStart(h)>iso(a)?parseDate(habitStart(h)):a;if(activeStart<=b){let activeDays=Math.floor((new Date(b.getFullYear(),b.getMonth(),b.getDate())-new Date(activeStart.getFullYear(),activeStart.getMonth(),activeStart.getDate()))/86400000)+1;total+=(h.monthlyGoal||20)*activeDays/monthEnd.getDate()}}return Math.round(total)}
 function reportHabitStats(h,p,s,e){
- const startKey=iso(s), endKey=iso(e), activeKey=habitStart(h);
- let scheduled=0, done=0;
- for(let d=new Date(s.getFullYear(),s.getMonth(),s.getDate(),12);d<=new Date(e.getFullYear(),e.getMonth(),e.getDate(),12);d.setDate(d.getDate()+1)){
-  const key=iso(d), wd=(d.getDay()+1)%7;
-  if(key>=activeKey && scheduleDays(h).includes(wd)){
-   scheduled++;
-   if(h.logs?.[key]) done++;
-  }
+ if(p==='أسبوعي'){
+  const w=weeklyStats(h,s);
+  return {scheduled:w.eligible,done:w.done,goal:w.goal};
+ }
+ let scheduled=0,done=0;
+ for(let d=new Date(s.getFullYear(),s.getMonth(),s.getDate(),12);d<=e;d.setDate(d.getDate()+1)){
+  const key=iso(d),wd=(d.getDay()+1)%7;
+  if(isActiveOn(h,key)&&scheduleDays(h).includes(wd)){scheduled++;if(h.logs&&h.logs[key])done++}
  }
  let g;
- if(p==='أسبوعي'){
-  // The weekly card, weekly summary and weekly report all use the same
-  // start-date-aware target calculation. Future-start habits therefore have
-  // zero requirements until the week containing their start date.
-  g=weekTarget(h,s);
- }else if(p==='شهري'||p==='نصف سنوي'||p==='سنوي'){
-  g=periodMonthlyGoal(h,s,e);
-  // For non-weekly reports, retain completions recorded in the period,
-  // while respecting the habit's actual start date.
-  done=Object.entries(h.logs||{}).reduce((n,[key,value])=>n+(value&&key>=startKey&&key<=endKey&&key>=activeKey?1:0),0);
- }else{
-  g=h.mode==='specific'?scheduled:(scheduled?Math.min(Number(h.goal)||1,Math.ceil(scheduled*(Number(h.goal)||1)/7)):0);
- }
+ if(p==='شهري'||p==='نصف سنوي'||p==='سنوي')g=periodMonthlyGoal(h,s,e);
+ else if(h.mode==='specific')g=scheduled;
+ else g=scheduled?Math.min(Number(h.goal)||1,Math.ceil(scheduled*(Number(h.goal)||1)/7)):0;
  return {scheduled,done,goal:g};
 }
 function renderReports(){
