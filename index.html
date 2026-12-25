@@ -97,18 +97,23 @@ function deleteHabit(id){let h=habits.find(x=>x.id===id);if(confirm('حذف ال
 function habitDetails(id){let h=habits.find(x=>x.id===id),n=Object.entries(h.logs).filter(([d,v])=>v&&d>=habitStart(h)).length;alert(`${h.name}\nتاريخ البداية: ${habitStart(h)}\nالهدف: ${h.mode==='specific'?h.days.map(x=>DAYS[x]).join('، '):h.goal+' أيام أسبوعياً'}\nإجمالي الإنجازات المسجلة: ${n}\nالهدف الشهري: ${h.monthlyGoal||20}\nالتذكير: ${h.reminder?h.time:'غير مفعّل'}`)}
 function renderCalendar(){let y=monthCursor.getFullYear(),m=monthCursor.getMonth(),first=new Date(y,m,1),offset=(first.getDay()+1)%7,days=new Date(y,m+1,0).getDate();document.getElementById('monthTitle').textContent=first.toLocaleDateString('ar',{month:'long',year:'numeric'});let html=DAYS.map(d=>`<div class="day">${d}</div>`).join('');for(let i=0;i<offset;i++)html+='<div></div>';for(let d=1;d<=days;d++){let date=iso(new Date(y,m,d)),scheduled=0,done=0;habits.forEach(h=>{let wd=(parseDate(date).getDay()+1)%7;if(isActiveOn(h,date)&&scheduleDays(h).includes(wd)){scheduled++;if(h.logs[date])done++}});html+=`<div class="calcell ${done&&done===scheduled?'mark':done?'partial':''}" title="${done}/${scheduled}">${d}${done?'<br><small>✓'+done+'</small>':''}</div>`}document.getElementById('calendarGrid').innerHTML=html}
 function shiftMonth(n){monthCursor.setMonth(monthCursor.getMonth()+n);renderCalendar()}
-function periodRange(p){let now=new Date(),start,end;if(p==='أسبوعي'){start=weekStart(now);end=new Date(start);end.setDate(end.getDate()+6)}else if(p==='شهري'){start=new Date(now.getFullYear(),now.getMonth(),1);end=new Date(now.getFullYear(),now.getMonth()+1,0)}else if(p==='نصف سنوي'){let half=now.getMonth()<6?0:6;start=new Date(now.getFullYear(),half,1);end=new Date(now.getFullYear(),half+6,0)}else{start=new Date(now.getFullYear(),0,1);end=new Date(now.getFullYear(),11,31)}return [start,end]}
+function periodRange(p){let now=new Date();now.setHours(12,0,0,0);let start,end;if(p==='أسبوعي'){start=weekStart(now);end=new Date(start);end.setDate(end.getDate()+6)}else if(p==='شهري'){start=new Date(now.getFullYear(),now.getMonth(),1);end=new Date(now.getFullYear(),now.getMonth()+1,0)}else if(p==='نصف سنوي'){let half=now.getMonth()<6?0:6;start=new Date(now.getFullYear(),half,1);end=new Date(now.getFullYear(),half+6,0)}else{start=new Date(now.getFullYear(),0,1);end=new Date(now.getFullYear(),11,31)}return [start,end]}
 function periodMonthlyGoal(h,start,end){let total=0;for(let d=new Date(start.getFullYear(),start.getMonth(),1);d<=end;d.setMonth(d.getMonth()+1)){let monthStart=new Date(d.getFullYear(),d.getMonth(),1),monthEnd=new Date(d.getFullYear(),d.getMonth()+1,0),a=monthStart>start?monthStart:start,b=monthEnd<end?monthEnd:end,activeStart=habitStart(h)>iso(a)?parseDate(habitStart(h)):a;if(activeStart<=b){let activeDays=Math.floor((new Date(b.getFullYear(),b.getMonth(),b.getDate())-new Date(activeStart.getFullYear(),activeStart.getMonth(),activeStart.getDate()))/86400000)+1;total+=(h.monthlyGoal||20)*activeDays/monthEnd.getDate()}}return Math.round(total)}
 function reportHabitStats(h,p,s,e){
- let scheduled=0,done=0;
- for(let d=new Date(s.getFullYear(),s.getMonth(),s.getDate());d<=e;d.setDate(d.getDate()+1)){
-  const key=iso(d),wd=(d.getDay()+1)%7;
-  if(isActiveOn(h,key)&&scheduleDays(h).includes(wd)){scheduled++;if(h.logs&&h.logs[key])done++}
+ const startKey=iso(s), endKey=iso(e), activeKey=habitStart(h);
+ let scheduled=0;
+ for(let d=new Date(s.getFullYear(),s.getMonth(),s.getDate(),12);d<=new Date(e.getFullYear(),e.getMonth(),e.getDate(),12);d.setDate(d.getDate()+1)){
+  const key=iso(d), wd=(d.getDay()+1)%7;
+  if(key>=activeKey && scheduleDays(h).includes(wd)) scheduled++;
  }
+ // Count saved completions by their actual date. Do not discard a recorded
+ // completion merely because the schedule was later edited.
+ const done=Object.entries(h.logs||{}).reduce((n,[key,value])=>
+  n+(value && key>=startKey && key<=endKey && key>=activeKey ? 1 : 0),0);
  let g;
- if(p==='شهري'||p==='نصف سنوي'||p==='سنوي')g=periodMonthlyGoal(h,s,e);
- else if(h.mode==='specific')g=scheduled;
- else g=scheduled?Math.min(Number(h.goal)||1,Math.ceil(scheduled*(Number(h.goal)||1)/7)):0;
+ if(p==='شهري'||p==='نصف سنوي'||p==='سنوي') g=periodMonthlyGoal(h,s,e);
+ else if(h.mode==='specific') g=scheduled;
+ else g=scheduled ? Math.min(Number(h.goal)||1,Math.ceil(scheduled*(Number(h.goal)||1)/7)) : 0;
  return {scheduled,done,goal:g};
 }
 function renderReports(){
