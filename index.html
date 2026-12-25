@@ -70,8 +70,8 @@ function show(id){document.querySelectorAll('.view').forEach(e=>e.classList.add(
 function scheduleDays(h){return h.mode==='specific'?h.days:[0,1,2,3,4,5,6]}
 function habitStart(h){return h.startDate||h.created||Object.keys(h.logs||{}).filter(k=>h.logs[k]).sort()[0]||todayISO()}
 function isActiveOn(h,date){return date>=habitStart(h)}
-function scheduledCount(h,start,end){let n=0;let last=new Date(end);last.setHours(23,59,59,999);for(let d=new Date(start);d<=last;d.setDate(d.getDate()+1)){let key=iso(d),wd=(d.getDay()+1)%7;if(isActiveOn(h,key)&&scheduleDays(h).includes(wd))n++}return n}
-function weekTarget(h,start){let eligible=scheduledCount(h,start,new Date(start.getFullYear(),start.getMonth(),start.getDate()+6));return h.mode==='specific'?((h.days||[]).length):Math.min(Number(h.goal)||1,eligible)}
+function scheduledCount(h,start,end){let n=0,last=new Date(end);last.setHours(23,59,59,999);for(let d=new Date(start);d<=last;d.setDate(d.getDate()+1)){let key=iso(d),wd=(d.getDay()+1)%7;if(isActiveOn(h,key)&&scheduleDays(h).includes(wd))n++}return n}
+function weekTarget(h,start){let eligible=scheduledCount(h,start,new Date(start.getFullYear(),start.getMonth(),start.getDate()+6));return h.mode==='specific'?eligible:Math.min(Number(h.goal)||1,eligible)}
 function countWeek(h,start){let n=0;for(let i=0;i<7;i++){let d=new Date(start);d.setDate(d.getDate()+i);let key=iso(d);if(isActiveOn(h,key)&&scheduleDays(h).includes(i)&&h.logs[key])n++}return n}
 function target(h){return Number(h.mode==='specific'?h.days.length:h.goal)}
 function status(h,n){let g=target(h);if(n>=g)return 'green';if(n===0)return 'gray';if(g-n===1)return 'orange';return 'red'}
@@ -99,7 +99,31 @@ function renderCalendar(){let y=monthCursor.getFullYear(),m=monthCursor.getMonth
 function shiftMonth(n){monthCursor.setMonth(monthCursor.getMonth()+n);renderCalendar()}
 function periodRange(p){let now=new Date(),start,end;if(p==='أسبوعي'){start=weekStart(now);end=new Date(start);end.setDate(end.getDate()+6)}else if(p==='شهري'){start=new Date(now.getFullYear(),now.getMonth(),1);end=new Date(now.getFullYear(),now.getMonth()+1,0)}else if(p==='نصف سنوي'){let half=now.getMonth()<6?0:6;start=new Date(now.getFullYear(),half,1);end=new Date(now.getFullYear(),half+6,0)}else{start=new Date(now.getFullYear(),0,1);end=new Date(now.getFullYear(),11,31)}return [start,end]}
 function periodMonthlyGoal(h,start,end){let total=0;for(let d=new Date(start.getFullYear(),start.getMonth(),1);d<=end;d.setMonth(d.getMonth()+1)){let monthStart=new Date(d.getFullYear(),d.getMonth(),1),monthEnd=new Date(d.getFullYear(),d.getMonth()+1,0),a=monthStart>start?monthStart:start,b=monthEnd<end?monthEnd:end,activeStart=habitStart(h)>iso(a)?parseDate(habitStart(h)):a;if(activeStart<=b){let activeDays=Math.floor((new Date(b.getFullYear(),b.getMonth(),b.getDate())-new Date(activeStart.getFullYear(),activeStart.getMonth(),activeStart.getDate()))/86400000)+1;total+=(h.monthlyGoal||20)*activeDays/monthEnd.getDate()}}return Math.round(total)}
-function renderReports(){let p=document.getElementById('period').value,[s,e]=periodRange(p),total=0,goal=0,details=[];habits.forEach(h=>{let scheduled=0,done=0;for(let d=new Date(s);d<=e;d.setDate(d.getDate()+1)){let wd=(d.getDay()+1)%7;if(isActiveOn(h,iso(d))&&scheduleDays(h).includes(wd)){scheduled++;if(h.logs[iso(d)])done++}}let g=p==='شهري'?periodMonthlyGoal(h,s,e):p==='نصف سنوي'?periodMonthlyGoal(h,s,e):p==='سنوي'?periodMonthlyGoal(h,s,e):(h.mode==='specific'?Math.round(scheduled/7*h.days.length):Math.round(scheduled/7*h.goal));total+=done;goal+=g;details.push(`<div class="row" style="padding:9px 0;border-bottom:1px solid #393442"><span>${esc(h.name)}</span><b>${done} / ${g}</b></div>`)});document.getElementById('reportPct').textContent=(goal?Math.round(total/goal*100):0)+'%';document.getElementById('reportCaption').textContent=`${p} · ${s.toLocaleDateString('ar')} – ${e.toLocaleDateString('ar')}`;let overallPct=goal?Math.min(100,Math.round(total/goal*100)):0;let rings=habits.map(h=>{let scheduled=0,done=0;for(let d=new Date(s);d<=e;d.setDate(d.getDate()+1)){let wd=(d.getDay()+6)%7;if(isActiveOn(h,iso(d))&&scheduleDays(h).includes(wd)){scheduled++;if(h.logs[iso(d)])done++}}let g=p==='شهري'?periodMonthlyGoal(h,s,e):p==='نصف سنوي'?periodMonthlyGoal(h,s,e):p==='سنوي'?periodMonthlyGoal(h,s,e):(h.mode==='specific'?Math.round(scheduled/7*h.days.length):Math.round(scheduled/7*h.goal));let pct=g?Math.min(100,Math.round(done/g*100)):0;let color=pct>=100?'var(--green)':pct>=70?'var(--orange)':pct>0?'var(--red)':'var(--gray)';return `<div class="reportrow"><div class="ring small" style="--pct:${pct};--ring-color:${color}"><b>${pct}%</b></div><div><b>${esc(h.name)}</b><div class="muted" style="font-size:12px;margin-top:5px">${done} إنجاز من ${g} هدف</div></div></div>`}).join('');document.getElementById('reportDetails').innerHTML=`<div class="row"><h3>نسبة الالتزام الكلية</h3><div class="ring" style="--pct:${overallPct};--ring-color:var(--accent)"><b>${overallPct}%</b></div></div><h3 style="margin-top:18px">أداء كل عادة</h3>${rings}<p class="muted">إجمالي الإنجازات: ${total} · الأهداف المقدّرة: ${goal}</p>`}
+function reportHabitStats(h,p,s,e){
+ let scheduled=0,done=0;
+ for(let d=new Date(s.getFullYear(),s.getMonth(),s.getDate());d<=e;d.setDate(d.getDate()+1)){
+  const key=iso(d),wd=(d.getDay()+1)%7;
+  if(isActiveOn(h,key)&&scheduleDays(h).includes(wd)){scheduled++;if(h.logs&&h.logs[key])done++}
+ }
+ let g;
+ if(p==='شهري'||p==='نصف سنوي'||p==='سنوي')g=periodMonthlyGoal(h,s,e);
+ else if(h.mode==='specific')g=scheduled;
+ else g=scheduled?Math.min(Number(h.goal)||1,Math.ceil(scheduled*(Number(h.goal)||1)/7)):0;
+ return {scheduled,done,goal:g};
+}
+function renderReports(){
+ let p=document.getElementById('period').value,[s,e]=periodRange(p),total=0,goal=0;
+ const stats=habits.map(h=>{const x=reportHabitStats(h,p,s,e);total+=x.done;goal+=x.goal;return {h,...x}});
+ const overallPct=goal?Math.min(100,Math.round(total/goal*100)):0;
+ document.getElementById('reportPct').textContent=(goal?Math.round(total/goal*100):0)+'%';
+ document.getElementById('reportCaption').textContent=`${p} · ${s.toLocaleDateString('ar')} – ${e.toLocaleDateString('ar')}`;
+ const rings=stats.map(({h,done,goal:g})=>{
+  const pct=g?Math.min(100,Math.round(done/g*100)):0;
+  const color=pct>=100?'var(--green)':pct>=70?'var(--orange)':pct>0?'var(--red)':'var(--gray)';
+  return `<div class="reportrow"><div class="ring small" style="--pct:${pct};--ring-color:${color}"><b>${pct}%</b></div><div><b>${esc(h.name)}</b><div class="muted" style="font-size:12px;margin-top:5px">${done} إنجاز من ${g} هدف</div></div></div>`;
+ }).join('');
+ document.getElementById('reportDetails').innerHTML=`<div class="row"><h3>نسبة الالتزام الكلية</h3><div class="ring" style="--pct:${overallPct};--ring-color:var(--accent)"><b>${overallPct}%</b></div></div><h3 style="margin-top:18px">أداء كل عادة</h3>${rings}<p class="muted">إجمالي الإنجازات: ${total} · الأهداف المقدّرة: ${goal}</p>`;
+}
 function exportCSV(){let rows=[['habit','date','completed']];habits.forEach(h=>Object.keys(h.logs).forEach(d=>rows.push([h.name,d,'yes'])));let blob=new Blob(['\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')).join('\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='GRIT-habits.csv';a.click();URL.revokeObjectURL(a.href)}
 function backupData(){let data={app:'تتبع العادات',version:1,exportedAt:new Date().toISOString(),habits,focusLogs,settings:settings()};let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='تتبع-العادات-نسخة-احتياطية.json';a.click();URL.revokeObjectURL(a.href)}
 function restoreData(ev){let file=ev.target.files[0];if(!file)return;let reader=new FileReader();reader.onload=()=>{try{let data=JSON.parse(reader.result);if(!Array.isArray(data.habits))throw Error('invalid');if(confirm('سيتم استبدال بيانات العادات الحالية بالنسخة المختارة. هل تريد المتابعة؟')){habits=data.habits;focusLogs=Array.isArray(data.focusLogs)?data.focusLogs:[];persist();localStorage.setItem('grit_focus_logs',JSON.stringify(focusLogs));if(data.settings)localStorage.setItem('grit_timer_settings',JSON.stringify(data.settings));alert('تمت استعادة النسخة الاحتياطية');renderHabits();renderReports()}}catch(e){alert('تعذر قراءة النسخة الاحتياطية. اختر ملف GRIT JSON صالحاً.')}};reader.readAsText(file);ev.target.value=''}
