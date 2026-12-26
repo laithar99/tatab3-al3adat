@@ -22,7 +22,7 @@ header{display:flex;align-items:center;justify-content:space-between;padding:18p
 <body>
 <header><div><h1 style="font-size:25px;letter-spacing:0">تتبع العادات</h1><small>قليل دائم خير من كثير منقطع</small></div><div style="font-size:24px;color:var(--accent)">✦</div></header>
 <section id="week" class="view">
- <div class="panel"><div class="row wrap"><div><b>الإشعارات والتذكيرات</b><div class="muted" id="pushStatus" style="font-size:12px;margin-top:4px">لم يتم تفعيل إشعارات هذا الجهاز.</div></div><button id="enablePushButton" class="secondary" onclick="requestNotifications()">تفعيل الإشعارات</button></div><small class="muted">تذكيرات العادات وإشعارات انتهاء جلسات التركيز، حتى عند إغلاق التطبيق بعد تثبيته على الشاشة الرئيسية.</small></div>
+ <div class="panel" id="pushPanel"><div class="row wrap"><div><b>الإشعارات والتذكيرات</b><div class="muted" id="pushStatus" style="font-size:12px;margin-top:4px">لم يتم تفعيل إشعارات هذا الجهاز.</div></div><button id="enablePushButton" class="secondary" onclick="requestNotifications()">تفعيل الإشعارات</button></div><small class="muted">تذكيرات العادات وإشعارات انتهاء جلسات التركيز، حتى عند إغلاق التطبيق بعد تثبيته على الشاشة الرئيسية.</small></div>
  <div class="hero"><div class="row"><div><small>الأسبوع الحالي · السبت إلى الجمعة</small><div class="stat" id="overall">0%</div><small>تحقيق أهداف العادات</small></div><div style="text-align:left"><div id="totalDone" style="font-size:24px;font-weight:800">0 / 0</div><small>إنجازات / أهداف</small></div></div><div class="progress" style="margin-top:14px"><i id="overallBar" style="width:0%"></i></div></div>
  <div class="panel"><div class="row"><b>ملخص اليوم</b><small id="todayLabel"></small></div><div id="todayWidget" class="mini-grid" style="margin-top:10px"></div></div>
  <div class="row"><h2>عاداتي</h2><button onclick="openHabit()">＋ إضافة عادة</button></div><div id="habits"></div>
@@ -185,7 +185,7 @@ function setPushStatus(message){const el=document.getElementById('pushStatus');i
 function base64UrlToBytes(value){const padding='='.repeat((4-value.length%4)%4),base=(value+padding).replace(/-/g,'+').replace(/_/g,'/'),raw=atob(base);return Uint8Array.from(raw,c=>c.charCodeAt(0))}
 async function getPushRegistration(){if(!('serviceWorker'in navigator))throw new Error('هذا المتصفح لا يدعم Service Worker.');await navigator.serviceWorker.register('./service-worker.js');return await navigator.serviceWorker.ready}
 async function getPushSubscription(){const reg=await getPushRegistration();return await reg.pushManager.getSubscription()}
-async function updatePushButtonVisibility(){const button=document.getElementById('enablePushButton');if(!button)return;try{if(!('Notification'in window)||Notification.permission!=='granted'){button.hidden=false;return}const subscription=await getPushSubscription();button.hidden=!!subscription;}catch(error){button.hidden=false}}
+async function updatePushPanelVisibility(){const panel=document.getElementById('pushPanel');if(!panel)return;try{if(!('Notification'in window)||Notification.permission!=='granted'){panel.hidden=false;return}const subscription=await getPushSubscription();panel.hidden=!!subscription;}catch(error){panel.hidden=false}}
 async function syncHabitsToServer(){
  if(pushSyncBusy)return;pushSyncBusy=true;
  try{
@@ -220,7 +220,7 @@ async function requestNotifications(){
   if(!subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToBytes(config.publicKey)});
   const response=await fetch(PUSH_API+'/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subscription:subscription.toJSON(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Istanbul'})});
   if(!response.ok)throw new Error('تعذر تسجيل هذا الجهاز في الخادم.');
-  const enableButton=document.getElementById('enablePushButton');if(enableButton)enableButton.hidden=true;
+  const pushPanel=document.getElementById('pushPanel');if(pushPanel)pushPanel.hidden=true;
   setPushStatus('تم تفعيل الإشعارات. جارٍ مزامنة تذكيرات العادات…');
   await syncHabitsToServer();
   const test=await fetch(PUSH_API+'/api/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:subscription.endpoint})});
@@ -295,5 +295,5 @@ if('serviceWorker' in navigator && location.protocol!=='file:'){window.addEventL
 renderHabits();renderFocus();renderCalendar();renderReports();
 initDriveUI();
 trySilentDriveReconnect();
-if('Notification'in window&&Notification.permission==='granted'){updatePushButtonVisibility();getPushSubscription().then(sub=>{if(sub)syncHabitsToServer()}).catch(()=>{})}else{updatePushButtonVisibility()}
+if('Notification'in window&&Notification.permission==='granted'){updatePushPanelVisibility();getPushSubscription().then(sub=>{if(sub)syncHabitsToServer()}).catch(()=>{})}else{updatePushPanelVisibility()}
 </script></body></html>
