@@ -17,6 +17,8 @@ header{display:flex;align-items:center;justify-content:space-between;padding:18p
 .tabs button span{display:block;white-space:nowrap;}
 .tabs button.active{color:var(--accent);background:#2c2636;}
 @media(max-width:380px){.tabs button{font-size:10px;gap:4px}.tabs button svg{width:19px;height:19px}}
+
+#pushPanel[hidden]{display:none!important}
 </style><script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -185,7 +187,7 @@ function setPushStatus(message){const el=document.getElementById('pushStatus');i
 function base64UrlToBytes(value){const padding='='.repeat((4-value.length%4)%4),base=(value+padding).replace(/-/g,'+').replace(/_/g,'/'),raw=atob(base);return Uint8Array.from(raw,c=>c.charCodeAt(0))}
 async function getPushRegistration(){if(!('serviceWorker'in navigator))throw new Error('هذا المتصفح لا يدعم Service Worker.');await navigator.serviceWorker.register('./service-worker.js');return await navigator.serviceWorker.ready}
 async function getPushSubscription(){const reg=await getPushRegistration();return await reg.pushManager.getSubscription()}
-async function updatePushPanelVisibility(){const panel=document.getElementById('pushPanel');if(!panel)return;try{if(!('Notification'in window)||Notification.permission!=='granted'){panel.hidden=false;return}const subscription=await getPushSubscription();panel.hidden=!!subscription;}catch(error){panel.hidden=false}}
+async function updatePushPanelVisibility(){const panel=document.getElementById('pushPanel');if(!panel)return;try{const subscription=('Notification'in window&&Notification.permission==='granted')?await getPushSubscription():null;const enabled=!!subscription;panel.hidden=enabled;panel.style.display=enabled?'none':'';}catch(error){panel.hidden=false;panel.style.display='';}}
 async function syncHabitsToServer(){
  if(pushSyncBusy)return;pushSyncBusy=true;
  try{
@@ -220,7 +222,7 @@ async function requestNotifications(){
   if(!subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToBytes(config.publicKey)});
   const response=await fetch(PUSH_API+'/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subscription:subscription.toJSON(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Istanbul'})});
   if(!response.ok)throw new Error('تعذر تسجيل هذا الجهاز في الخادم.');
-  const pushPanel=document.getElementById('pushPanel');if(pushPanel)pushPanel.hidden=true;
+  const pushPanel=document.getElementById('pushPanel');if(pushPanel){pushPanel.hidden=true;pushPanel.style.display='none';}
   setPushStatus('تم تفعيل الإشعارات. جارٍ مزامنة تذكيرات العادات…');
   await syncHabitsToServer();
   const test=await fetch(PUSH_API+'/api/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:subscription.endpoint})});
